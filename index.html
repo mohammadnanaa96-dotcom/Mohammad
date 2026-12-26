@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام إدارة العيادة</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --text: #162232;
+      --muted: #607288;
+      --primary: #0f766e;
+      --primary-dark: #115e59;
+      --border: #dce4ee;
+      --pending: #fef3c7;
+      --pending-text: #92400e;
+      --done: #dcfce7;
+      --done-text: #166534;
+      --cancel: #fee2e2;
+      --cancel-text: #991b1b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1050px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.6rem; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .stat .label { color: var(--muted); font-size: 0.9rem; }
+    .stat .value { font-size: 1.6rem; font-weight: 700; margin-top: 6px; color: var(--primary); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 20px; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    input, select, button { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); font-size: 0.95rem; }
+    button { background: var(--primary); color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    button:hover { background: var(--primary-dark); }
+    button.secondary { background: #e2e8f0; color: var(--text); }
+    button.danger { background: #dc2626; padding: 6px 10px; font-size: 0.85rem; }
+    .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: right; padding: 12px 10px; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    th { color: var(--muted); font-weight: 600; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .status-pending { background: var(--pending); color: var(--pending-text); }
+    .status-done { background: var(--done); color: var(--done-text); }
+    .status-cancel { background: var(--cancel); color: var(--cancel-text); }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>نظام إدارة العيادة</h1>
+        <small style="color: var(--muted);">إدارة المرضى والمواعيد مع حفظ محلي فوري</small>
+      </div>
+      <div class="actions">
+        <button type="button" class="secondary" id="exportBtn">تصدير JSON</button>
+        <button type="button" class="secondary" id="seedBtn">بيانات تجريبية</button>
+      </div>
+    </header>
+
+    <section class="stats">
+      <div class="stat"><div class="label">إجمالي المواعيد</div><div class="value" id="totalCount">0</div></div>
+      <div class="stat"><div class="label">مواعيد اليوم</div><div class="value" id="todayCount">0</div></div>
+      <div class="stat"><div class="label">قيد الانتظار</div><div class="value" id="pendingCount">0</div></div>
+      <div class="stat"><div class="label">مكتملة</div><div class="value" id="doneCount">0</div></div>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top:0; font-size:1.1rem;">حجز موعد جديد</h2>
+      <form id="appointmentForm">
+        <input type="text" id="patientName" placeholder="اسم المريض" required />
+        <input type="tel" id="phone" placeholder="رقم الهاتف" required />
+        <input type="date" id="date" required />
+        <input type="time" id="time" required />
+        <input type="text" id="notes" placeholder="ملاحظات / سبب الزيارة" />
+        <button type="submit">إضافة الموعد</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <input type="search" id="searchInput" placeholder="ابحث بالاسم أو الهاتف..." style="min-width: 240px;" />
+        <select id="statusFilter">
+          <option value="all">كل الحالات</option>
+          <option value="pending">قيد الانتظار</option>
+          <option value="done">مكتمل</option>
+          <option value="cancel">ملغى</option>
+        </select>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>المريض</th>
+              <th>الهاتف</th>
+              <th>التاريخ والوقت</th>
+              <th>الملاحظات</th>
+              <th>الحالة</th>
+              <th>إجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="appointmentsBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "clinic_appointments_v1";
+    let appointments = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+    const form = document.getElementById("appointmentForm");
+    const tbody = document.getElementById("appointmentsBody");
+    const searchInput = document.getElementById("searchInput");
+    const statusFilter = document.getElementById("statusFilter");
+
+    const todayStr = new Date().toISOString().split("T")[0];
+    document.getElementById("date").value = todayStr;
+
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appointments));
+      render();
+    }
+
+    function statusBadge(status) {
+      if (status === "done") return '<span class="badge status-done">مكتمل</span>';
+      if (status === "cancel") return '<span class="badge status-cancel">ملغى</span>';
+      return '<span class="badge status-pending">قيد الانتظار</span>';
+    }
+
+    function render() {
+      const q = searchInput.value.trim().toLowerCase();
+      const filter = statusFilter.value;
+
+      const filtered = appointments.filter(item => {
+        const matchQuery = !q || item.patientName.toLowerCase().includes(q) || item.phone.includes(q);
+        const matchStatus = filter === "all" || item.status === filter;
+        return matchQuery && matchStatus;
+      });
+
+      tbody.innerHTML = filtered.length ? filtered.map(item => `
+        <tr>
+          <td><strong>${escapeHtml(item.patientName)}</strong></td>
+          <td>${escapeHtml(item.phone)}</td>
+          <td>${item.date} — ${item.time}</td>
+          <td>${escapeHtml(item.notes || "-")}</td>
+          <td>${statusBadge(item.status)}</td>
+          <td>
+            <div class="actions">
+              <button type="button" class="secondary" onclick="setStatus('${item.id}', 'done')">إتمام</button>
+              <button type="button" class="secondary" onclick="setStatus('${item.id}', 'cancel')">إلغاء</button>
+              <button type="button" class="danger" onclick="removeItem('${item.id}')">حذف</button>
+            </div>
+          </td>
+        </tr>
+      `).join("") : `<tr><td colspan="6" style="text-align:center; color:var(--muted);">لا توجد مواعيد مطابقة.</td></tr>`;
+
+      document.getElementById("totalCount").textContent = appointments.length;
+      document.getElementById("todayCount").textContent = appointments.filter(a => a.date === todayStr).length;
+      document.getElementById("pendingCount").textContent = appointments.filter(a => a.status === "pending").length;
+      document.getElementById("doneCount").textContent = appointments.filter(a => a.status === "done").length;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    window.setStatus = function(id, status) {
+      appointments = appointments.map(a => a.id === id ? { ...a, status } : a);
+      save();
+    };
+
+    window.removeItem = function(id) {
+      appointments = appointments.filter(a => a.id !== id);
+      save();
+    };
+
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      appointments.unshift({
+        id: crypto.randomUUID(),
+        patientName: document.getElementById("patientName").value.trim(),
+        phone: document.getElementById("phone").value.trim(),
+        date: document.getElementById("date").value,
+        time: document.getElementById("time").value,
+        notes: document.getElementById("notes").value.trim(),
+        status: "pending"
+      });
+      form.reset();
+      document.getElementById("date").value = todayStr;
+      save();
+    });
+
+    searchInput.addEventListener("input", render);
+    statusFilter.addEventListener("change", render);
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(appointments, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `clinic-appointments-${todayStr}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("seedBtn").addEventListener("click", () => {
+      if (appointments.length && !confirm("إضافة بيانات تجريبية فوق البيانات الحالية؟")) return;
+      appointments = [
+        { id: crypto.randomUUID(), patientName: "أحمد المنصور", phone: "0991234567", date: todayStr, time: "10:00", notes: "مراجعة أسنان", status: "pending" },
+        { id: crypto.randomUUID(), patientName: "سارة الخالد", phone: "0987654321", date: todayStr, time: "11:30", notes: "فحص دوري", status: "done" }
+      ];
+      save();
+    });
+
+    render();
+  </script>
+</body>
+</html>
